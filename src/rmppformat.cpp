@@ -240,8 +240,9 @@ void resetPending(QObject *sc) {
 
 void trackTyping() {
     if (g_busy) return;
-    QObject *sc = sceneController();
     const int color = g_state->value(QStringLiteral("color")).toInt();
+    if (!color && !g_p.color) return;          // nothing to do while no colour is on
+    QObject *sc = sceneController();
     const bool typing = sc && g_bar && g_bar->isVisible() && QGuiApplication::inputMethod()->isVisible();
     if (!color || !typing || sc != g_p.sc || sc->property("textDocumentId") != g_p.doc || color != g_p.color) {
         if (g_p.color && g_p.sc) flushPending(g_p.sc->property("textCursorIndex").toInt());
