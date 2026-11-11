@@ -61,3 +61,13 @@ How xochitl formats typed text, measured on the tablet and read from the QML in 
   restart) crashed xochitl (null meta object). The dev loader now ignores commands for 20 s after start and until the
   format bar exists; `deploy.sh --probe` refuses when xochitl is younger than 30 s.
 - `QQuickWindow::grabWindow` screenshots are grayscale; highlight colours have to be checked on the device.
+
+## Verified on the tablet (2026-11-11, notebook "rmpp-format test")
+
+- B / I by tapping: "plain **bold** ***both*** *italic* plain" typed with the toggles.
+- Colour while typing: yellow, a pause -> highlighted; changing to green / turning off closes the stretch at that
+  point; letters typed fast while a stretch was being highlighted all arrived in order. Korean (rmpp-lang, keys
+  composed into syllables): nothing is selected while the last character is Hangul; after a space and a pause the
+  Korean words were highlighted (pink). Highlights stayed after a xochitl restart (saved in the page).
+- Not tried yet: choosing a colour with text selected; B / I with a selection from the bar; ranges over 2+ lines;
+  how the desktop / mobile apps show the highlights.

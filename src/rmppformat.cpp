@@ -92,10 +92,12 @@ bool checkLineLayout() {
     std::memcpy(p, &tool, 4);
     new (p + 16) QList<Point>({Point{10, 20, 0, 40, 0, 255}, Point{110, 20, 0, 40, 0, 255}});
     const QRectF b = mo->property(mo->indexOfProperty("boundingRect")).readOnGadget(p).toRectF();
-    // (isHighlighter is not checked: it is false for Highlighterv2, which highlightWithLine accepts)
+    // (isHighlighter is not checked; highlightWithLine accepts Highlighterv2 lines)
     const int tl = mo->property(mo->indexOfProperty("tool")).readOnGadget(p).toInt();
     const int n = mo->property(mo->indexOfProperty("pointCount")).readOnGadget(p).toInt();
-    const bool ok = tl == kHighlighterV2 && n == 2 && b.left() < 10.5 && b.left() > 0 && b.right() > 110 && b.right() < 120;
+    // bounds = the points plus a fixed margin (16 px for this tool), so only check that they enclose both points
+    const bool ok = tl == kHighlighterV2 && n == 2 && b.left() <= 10 && b.left() > -40 && b.right() >= 110 && b.right() < 160
+        && b.top() <= 20 && b.bottom() >= 20;
     qWarning("[rmpp-format] Line layout %s (tool %d, points %d, bounds %.1f..%.1f)", ok ? "ok" : "unknown: highlights off",
              tl, n, b.left(), b.right());
     return ok;
@@ -363,11 +365,16 @@ Row {
             text: "A"; font.pixelSize: 34; font.bold: true
             color: root.pickerOpen ? "black" : "white"
         }
-        Rectangle {
+        Rectangle {   // the colour in use; no colour: white with a red diagonal
             anchors.horizontalCenter: parent.horizontalCenter; y: 52
             width: 46; height: 14; radius: 3
-            color: root.fillOf(rmppFormat.color)
+            clip: true
+            color: rmppFormat.color === 0 ? "white" : root.fillOf(rmppFormat.color)
             border.color: root.pickerOpen ? "black" : "white"; border.width: 2
+            Rectangle {
+                visible: rmppFormat.color === 0
+                anchors.centerIn: parent; width: 50; height: 3; rotation: -15; color: "#e0201b"
+            }
         }
         onClicked: root.pickerOpen = !root.pickerOpen
     }
@@ -391,15 +398,20 @@ Row {
                     required property var modelData
                     objectName: "rmppFormatColor" + modelData.c
                     width: 76; height: 76
-                    Rectangle {
-                        anchors.fill: parent; anchors.margins: 6; radius: 38
-                        color: modelData.c === 0 ? "black" : modelData.fill
-                        border.color: "white"
-                        border.width: rmppFormat.color === modelData.c ? 6 : 2
+                    Rectangle {   // ring around the colour in use
+                        visible: rmppFormat.color === modelData.c
+                        anchors.fill: parent; radius: 38
+                        color: "transparent"; border.color: "white"; border.width: 4
                     }
-                    Rectangle {   // "no colour": a slash
-                        visible: modelData.c === 0
-                        anchors.centerIn: parent; width: 48; height: 3; rotation: -45; color: "white"
+                    Rectangle {
+                        anchors.fill: parent; anchors.margins: 9; radius: 29
+                        clip: true
+                        color: modelData.c === 0 ? "white" : modelData.fill
+                        border.color: "#808080"; border.width: 1
+                        Rectangle {   // "no colour": a red diagonal
+                            visible: modelData.c === 0
+                            anchors.centerIn: parent; width: 64; height: 4; rotation: -45; color: "#e0201b"
+                        }
                     }
                     onClicked: {
                         rmppFormat.command = "color:" + modelData.c + "#" + Date.now();
