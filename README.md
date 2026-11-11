@@ -5,7 +5,7 @@ highlight colour on the format bar above the on-screen keyboard (next to undo / 
 typed in between is bold, like in a word processor. With text selected, the buttons format the selection. The font
 itself stays the device's font.
 
-Status: **prototype** (branch `feature/format-bar`). Tested on OS 3.29.1 (Qt 6.10.3). Needs developer mode and
+Status: **prototype**. Tested on OS 3.29.1 (Qt 6.10.3). Needs developer mode and
 [rmpp-preload](https://github.com/lorancecall/rmpp-packages).
 
 ## How it works
