@@ -45,8 +45,10 @@ How xochitl formats typed text, measured on the tablet and read from the QML in 
   ("gam" -> "gamma"); a long run without spaces counts as one word.
 - Each `highlightWithLine` is one undo step. Overlapping highlights look darker, like overlapping pen strokes.
 - Sync: highlights are scene items of the page, stored with the page like pen highlights, so they sync with the
-  document. Not checked: how the reMarkable desktop / mobile apps draw them on typed text, and how they behave when
-  the text is edited later (they are glyph ranges, so they should follow the characters).
+  document. Not checked: how the reMarkable desktop / mobile apps draw them on typed text.
+- Editing later: a highlight moves with its characters, but keeps the size it had when it was made. Turning the
+  paragraph into a list (smaller font, indent) left the highlight box at its old width, shifted with the text; undo
+  put everything back.
 
 ## Format bar (FormatMenuVirtualKeyboard)
 
@@ -58,8 +60,8 @@ How xochitl formats typed text, measured on the tablet and read from the QML in 
 ## Gotchas
 
 - A probe that touches `QMetaType::fromName("Line")` before xochitl's QML types are registered (right after a
-  restart) crashed xochitl (null meta object). The dev loader now ignores commands for 20 s after start and until the
-  format bar exists; `deploy.sh --probe` refuses when xochitl is younger than 30 s.
+  restart) crashed xochitl (null meta object). The dev loader (only in `DEV=1` builds) ignores commands for 20 s
+  after start and until the format bar exists; `deploy.sh --probe` refuses when xochitl is younger than 30 s.
 - `QQuickWindow::grabWindow` screenshots are grayscale; highlight colours have to be checked on the device.
 
 ## Verified on the tablet (2026-11-11, notebook "rmpp-format test")
@@ -69,5 +71,21 @@ How xochitl formats typed text, measured on the tablet and read from the QML in 
   point; letters typed fast while a stretch was being highlighted all arrived in order. Korean (rmpp-lang, keys
   composed into syllables): nothing is selected while the last character is Hangul; after a space and a pause the
   Korean words were highlighted (pink). Highlights stayed after a xochitl restart (saved in the page).
-- Not tried yet: choosing a colour with text selected; B / I with a selection from the bar; ranges over 2+ lines;
-  how the desktop / mobile apps show the highlights.
+
+## Verified on the tablet (2026-11-25, v0.1.0 candidate as a Vellum package, OS 3.29.1, new scratch notebook)
+
+- Installed as a package next to rmpp-preload 0.2.1: `/usr/lib/rmpp/rmpp-format/`, link
+  `/usr/lib/rmpp/preload.d/50-rmpp-format.so`, one xochitl restart, `/` read-only afterwards. Log: "Line layout ok",
+  "buttons added to the format bar" (the bar exists before the keyboard first opens).
+- B / I while typing: "plain**bold***italic*plain".
+- B / I with a selection (selected with Shift+Left): the last word became bold, then bold italic; the bar's buttons
+  and the selection menu's B / I both showed the styles as on.
+- Colour with a selection: yellow on the selected word, cursor at its end afterwards.
+- Colour while typing: green, then a pause: highlighted. Blue, typed a word and closed the keyboard at once: the
+  word was highlighted (the close flushes the stretch).
+- 2+ lines: a selection over 3 lines (starting mid-line) and one over 6 lines were highlighted line by line, no gaps,
+  no doubled lines (line pitch 46 px at the default size, Plain style).
+- The colour row closes on a tap on the page and on a tap elsewhere on the bar; the colour button still toggles it.
+- Room right of redo: 318 px in portrait (normal size, 80 px buttons). With the room forced to 200 px (a test
+  experiment), the buttons switched to the compact size (60 px, 8 px gap) and still fitted before the styles.
+- Not checked: the reMarkable desktop / mobile apps (sync); landscape and other real narrow bars.

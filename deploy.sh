@@ -1,17 +1,14 @@
 #!/bin/sh
-# Development install over ssh (default host alias "rmpp"), then restart xochitl.
-#   sh deploy.sh [HOST]            install build/librmpp-format.so
-#   sh deploy.sh [HOST] --remove   take it out again
-#   sh deploy.sh [HOST] --probe build/NAME.so [ARG]   run a development probe in the running xochitl (no restart)
-# Never `systemctl stop xochitl`. reset-failed before restarts (xochitl reboots the tablet after 4 restarts / 10 min).
+# Development install over ssh (default host alias "rmpp"). Install the rmpp-format package first (it sets up
+# /usr/lib/rmpp/rmpp-format and the preload link); this replaces its library with build/librmpp-format.so.
+#   sh deploy.sh [HOST]                                install build/librmpp-format.so and restart xochitl
+#   sh deploy.sh [HOST] --probe build/NAME.so [ARG]    run a probe in the running xochitl (DEV=1 build only)
+# Never `systemctl stop xochitl` (it powers the Paper Pro off); reset-failed before restarts.
 set -e
 cd "$(dirname "$0")"
 HOST=${1:-rmpp}
+D=/usr/lib/rmpp/rmpp-format
 case "$2" in
---remove)
-  ssh "$HOST" 'mount -o remount,rw / && rm -f /usr/lib/rmpp-preload.d/50-rmpp-format.so && rm -rf /usr/lib/rmpp-format
-    sync; systemctl reset-failed xochitl; systemctl restart xochitl; sleep 8; mount -o remount,ro / || echo "WARN: root still rw"'
-  exit 0 ;;
 --probe)
   n=$(basename "$3" .so)-$(date +%s).so   # new name each time: dlopen caches by path
   ssh "$HOST" 'mkdir -p /tmp/rmpp-format-dev'
@@ -22,13 +19,15 @@ case "$2" in
   exit 0 ;;
 esac
 scp -q build/librmpp-format.so "$HOST":/home/root/librmpp-format.so
-ssh "$HOST" 'set -e
+ssh "$HOST" "set -e
+[ -L /usr/lib/rmpp/preload.d/50-rmpp-format.so ] || { echo 'install the rmpp-format package first'; exit 1; }
 mount -o remount,rw /
-mkdir -p /usr/lib/rmpp-format
-cp /home/root/librmpp-format.so /usr/lib/rmpp-format/librmpp-format.so.new
-mv /usr/lib/rmpp-format/librmpp-format.so.new /usr/lib/rmpp-format/librmpp-format.so
+cp /home/root/librmpp-format.so $D/librmpp-format.so.new
+mv -f $D/librmpp-format.so $D/librmpp-format.so.old
+mv -f $D/librmpp-format.so.new $D/librmpp-format.so
 rm /home/root/librmpp-format.so
-ln -sf /usr/lib/rmpp-format/librmpp-format.so /usr/lib/rmpp-preload.d/50-rmpp-format.so
-sync; systemctl reset-failed xochitl || true; systemctl restart xochitl; sleep 8
-mount -o remount,ro / || echo "WARN: root still rw"
-systemctl is-active xochitl'
+sync
+mount -o remount,ro / || echo 'note: / stays read-write until xochitl restarts'
+systemctl reset-failed xochitl || true
+if [ -x /usr/lib/rmpp/restart ]; then /usr/lib/rmpp/restart; else systemctl restart xochitl; fi
+sleep 8; systemctl is-active xochitl"

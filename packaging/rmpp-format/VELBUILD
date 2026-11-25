@@ -1,0 +1,107 @@
+maintainer="lorancecall <84116812+lorancecall@users.noreply.github.com>"
+pkgname=rmpp-format
+pkgver=0.1.0
+pkgrel=0
+upstream_author="lorancecall"
+category="ui"
+pkgdesc="Bold, italic and highlight colour buttons on the keyboard format bar: format text as you type"
+url="https://github.com/lorancecall/rmpp-format"
+arch="aarch64"
+license="GPL-3.0-only"
+depends="rmpp-preload>=0.2.1 !rm1 !rm2 mount-utils remarkable-os>=3.29 remarkable-os<3.30"
+source="
+https://github.com/$upstream_author/rmpp-format/releases/download/v$pkgver/librmpp-format.so
+https://raw.githubusercontent.com/$upstream_author/rmpp-format/v$pkgver/LICENSE
+"
+options="!check !fhs !strip"
+
+# Each lifecycle function runs as its own script: no shared helpers, every step is written out.
+# Never `systemctl stop xochitl`: that powers the tablet off. Scripts never restart xochitl themselves: they re-arm
+# the transient timer rmpp-restart-xochitl (15 s, runs /usr/lib/rmpp/restart), so a transaction restarts it once.
+# Root file system: everything under /usr/lib/rmpp (rmpp-preload's layout); a file xochitl may have loaded is
+# renamed to *.old or moved to /usr/lib/rmpp/.trash, never deleted, and /usr/lib/rmpp/restart deletes it after the
+# restart. Plain `mount -o remount,rw|ro /`: Vellum's mount-rw unmounts /etc recursively, which also drops the
+# /etc/dropbear bind mount (SSH host key) until the next boot.
+
+package() {
+	install -Dm755 "$srcdir"/librmpp-format.so "$pkgdir"/home/root/.vellum/share/rmpp-format/librmpp-format.so
+
+	install -Dm644 "$srcdir"/LICENSE "$pkgdir"/home/root/.vellum/licenses/$pkgname/LICENSE
+	echo "https://github.com/$upstream_author/rmpp-format" > "$pkgdir"/home/root/.vellum/licenses/$pkgname/SOURCES
+}
+
+postinstall() {
+	mount -o remount,rw /
+	# older versions put files in /usr/lib/rmpp-format: set aside (deleted after the restart)
+	if [ -e /usr/lib/rmpp-format ]; then
+		mkdir -p /usr/lib/rmpp/.trash
+		rm -f /usr/lib/rmpp-preload.d/50-rmpp-format.so
+		[ ! -e /usr/lib/rmpp-format ] || mv /usr/lib/rmpp-format /usr/lib/rmpp/.trash/usr_lib_rmpp-format.$$
+	fi
+	mkdir -p /usr/lib/rmpp/rmpp-format /usr/lib/rmpp/preload.d
+	cp "/home/root/.vellum/share/rmpp-format"/librmpp-format.so /usr/lib/rmpp/rmpp-format/librmpp-format.so.new && chmod 755 /usr/lib/rmpp/rmpp-format/librmpp-format.so.new && { [ ! -e /usr/lib/rmpp/rmpp-format/librmpp-format.so ] || mv -f /usr/lib/rmpp/rmpp-format/librmpp-format.so /usr/lib/rmpp/rmpp-format/librmpp-format.so.old; } && mv -f /usr/lib/rmpp/rmpp-format/librmpp-format.so.new /usr/lib/rmpp/rmpp-format/librmpp-format.so
+	ln -sfn ../rmpp-format/librmpp-format.so /usr/lib/rmpp/preload.d/50-rmpp-format.so
+	sync
+	mount -o remount,ro / || echo "note: / stays read-write until xochitl restarts"
+	# one xochitl restart per Vellum transaction: (re)arm the timer, so the last package script wins. The restart
+	# waits until apk.vellum has exited (a large package can outlast the timer); a restart already waiting
+	# covers this package too, so never restart directly while one is active.
+	systemctl stop rmpp-restart-xochitl.timer 2>/dev/null || true
+	systemctl is-active -q rmpp-restart-xochitl.service || \
+	systemd-run --quiet --unit=rmpp-restart-xochitl --on-active=15 --timer-property=AccuracySec=1s \
+		/bin/sh -c 'i=0; while pidof apk.vellum >/dev/null && [ $i -lt 900 ]; do sleep 1; i=$((i + 1)); done; [ -x /usr/lib/rmpp/restart ] && exec /usr/lib/rmpp/restart; systemctl reset-failed xochitl; systemctl restart xochitl' || \
+		{ systemctl reset-failed xochitl 2>/dev/null || true; systemctl restart xochitl; }
+}
+
+postupgrade() {
+	mount -o remount,rw /
+	# older versions put files in /usr/lib/rmpp-format: set aside (deleted after the restart)
+	if [ -e /usr/lib/rmpp-format ]; then
+		mkdir -p /usr/lib/rmpp/.trash
+		rm -f /usr/lib/rmpp-preload.d/50-rmpp-format.so
+		[ ! -e /usr/lib/rmpp-format ] || mv /usr/lib/rmpp-format /usr/lib/rmpp/.trash/usr_lib_rmpp-format.$$
+	fi
+	mkdir -p /usr/lib/rmpp/rmpp-format /usr/lib/rmpp/preload.d
+	cp "/home/root/.vellum/share/rmpp-format"/librmpp-format.so /usr/lib/rmpp/rmpp-format/librmpp-format.so.new && chmod 755 /usr/lib/rmpp/rmpp-format/librmpp-format.so.new && { [ ! -e /usr/lib/rmpp/rmpp-format/librmpp-format.so ] || mv -f /usr/lib/rmpp/rmpp-format/librmpp-format.so /usr/lib/rmpp/rmpp-format/librmpp-format.so.old; } && mv -f /usr/lib/rmpp/rmpp-format/librmpp-format.so.new /usr/lib/rmpp/rmpp-format/librmpp-format.so
+	ln -sfn ../rmpp-format/librmpp-format.so /usr/lib/rmpp/preload.d/50-rmpp-format.so
+	sync
+	mount -o remount,ro / || echo "note: / stays read-write until xochitl restarts"
+	# one xochitl restart per Vellum transaction: (re)arm the timer, so the last package script wins. The restart
+	# waits until apk.vellum has exited (a large package can outlast the timer); a restart already waiting
+	# covers this package too, so never restart directly while one is active.
+	systemctl stop rmpp-restart-xochitl.timer 2>/dev/null || true
+	systemctl is-active -q rmpp-restart-xochitl.service || \
+	systemd-run --quiet --unit=rmpp-restart-xochitl --on-active=15 --timer-property=AccuracySec=1s \
+		/bin/sh -c 'i=0; while pidof apk.vellum >/dev/null && [ $i -lt 900 ]; do sleep 1; i=$((i + 1)); done; [ -x /usr/lib/rmpp/restart ] && exec /usr/lib/rmpp/restart; systemctl reset-failed xochitl; systemctl restart xochitl' || \
+		{ systemctl reset-failed xochitl 2>/dev/null || true; systemctl restart xochitl; }
+}
+
+# `vellum reenable` after an OS update: the root file system is already writable here; rmpp-preload's
+# postosupgrade restarts xochitl, which runs the boot hooks again.
+postosupgrade() {
+	mkdir -p /usr/lib/rmpp/rmpp-format /usr/lib/rmpp/preload.d
+	cp "/home/root/.vellum/share/rmpp-format"/librmpp-format.so /usr/lib/rmpp/rmpp-format/librmpp-format.so.new && chmod 755 /usr/lib/rmpp/rmpp-format/librmpp-format.so.new && { [ ! -e /usr/lib/rmpp/rmpp-format/librmpp-format.so ] || mv -f /usr/lib/rmpp/rmpp-format/librmpp-format.so /usr/lib/rmpp/rmpp-format/librmpp-format.so.old; } && mv -f /usr/lib/rmpp/rmpp-format/librmpp-format.so.new /usr/lib/rmpp/rmpp-format/librmpp-format.so
+	ln -sfn ../rmpp-format/librmpp-format.so /usr/lib/rmpp/preload.d/50-rmpp-format.so
+	sync
+}
+
+predeinstall() {
+	mount -o remount,rw /
+	mkdir -p /usr/lib/rmpp/.trash
+	rm -f /usr/lib/rmpp/preload.d/50-rmpp-format.so
+	[ ! -e /usr/lib/rmpp/rmpp-format ] || mv /usr/lib/rmpp/rmpp-format /usr/lib/rmpp/.trash/rmpp-format.$$
+	sync
+	mount -o remount,ro / || echo "note: / stays read-write until xochitl restarts"
+	# one xochitl restart per Vellum transaction: (re)arm the timer, so the last package script wins. The restart
+	# waits until apk.vellum has exited (a large package can outlast the timer); a restart already waiting
+	# covers this package too, so never restart directly while one is active.
+	systemctl stop rmpp-restart-xochitl.timer 2>/dev/null || true
+	systemctl is-active -q rmpp-restart-xochitl.service || \
+	systemd-run --quiet --unit=rmpp-restart-xochitl --on-active=15 --timer-property=AccuracySec=1s \
+		/bin/sh -c 'i=0; while pidof apk.vellum >/dev/null && [ $i -lt 900 ]; do sleep 1; i=$((i + 1)); done; [ -x /usr/lib/rmpp/restart ] && exec /usr/lib/rmpp/restart; systemctl reset-failed xochitl; systemctl restart xochitl' || \
+		{ systemctl reset-failed xochitl 2>/dev/null || true; systemctl restart xochitl; }
+}
+sha512sums="
+SKIP  librmpp-format.so
+SKIP  LICENSE
+"

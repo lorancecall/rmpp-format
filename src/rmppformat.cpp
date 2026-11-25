@@ -126,11 +126,31 @@ void highlightSegment(QObject *sc, int color, QPointF a, QPointF b, double width
 // While a range is selected to measure it, typed keys would replace it: hold them and send them afterwards.
 bool g_busy = false;
 QList<QPair<QPointer<QObject>, QEvent *>> g_held;
+QPointer<QQuickItem> g_buttons;   // our Row on the format bar
+
+bool containsScenePoint(QQuickItem *i, QPointF scenePos) {
+    return i && i->isVisible() && i->contains(i->mapFromScene(scenePos));
+}
+
+// A press anywhere outside the colour row (and its button) closes the row; the press itself goes on as usual.
+void closePickerOnPressOutside(QObject *o, QEvent *e) {
+    const auto t = e->type();
+    if (t != QEvent::MouseButtonPress && t != QEvent::TouchBegin && t != QEvent::TabletPress) return;
+    if (!o->isWindowType() || !g_buttons || !g_buttons->property("pickerOpen").toBool()) return;
+    const auto *pe = static_cast<QPointerEvent *>(e);
+    if (pe->points().isEmpty()) return;
+    const QPointF pos = pe->points().first().scenePosition();
+    auto *picker = g_buttons->findChild<QQuickItem *>(QStringLiteral("rmppFormatPicker"));
+    auto *button = g_buttons->findChild<QQuickItem *>(QStringLiteral("rmppFormatColor"));
+    if (containsScenePoint(picker, pos) || containsScenePoint(button, pos)) return;
+    g_buttons->setProperty("pickerOpen", false);
+}
 
 class InputHolder : public QObject {
 public:
     using QObject::QObject;
     bool eventFilter(QObject *o, QEvent *e) override {
+        closePickerOnPressOutside(o, e);
         if (!g_busy) return false;
         const auto t = e->type();
         if (t != QEvent::KeyPress && t != QEvent::KeyRelease && t != QEvent::InputMethod) return false;
@@ -322,9 +342,13 @@ Row {
         { "c": 16, "fill": "#c8c8c8" } ]
     function fillOf(c) { for (const o of colors) if (o.c === c) return o.fill; return "transparent"; }
     property bool pickerOpen: false
-    x: after ? after.x + after.width + 24 : 300
-    y: bar ? bar.height - height : 0
-    height: 80
+    // room between redo and the paragraph styles (set by the add-on); a narrow bar gets smaller buttons
+    property real room: 100000
+    readonly property bool compact: room < 3 * 80 + 24 + 16
+    readonly property int size: compact ? 60 : 80
+    x: after ? after.x + after.width + (compact ? 8 : 24) : 300
+    y: bar ? Math.round((bar.height - height) / 2) : 0
+    height: size
     z: 5
     onVisibleChanged: pickerOpen = false
 
@@ -341,7 +365,7 @@ Row {
         required property int style
         required property string iconSource
         readonly property bool on: (root.styles & style) !== 0
-        width: 80; height: 80
+        width: root.size; height: root.size
         Face { on: b.on; pressed: b.containsPress }
         ArkControls.Icon {
             anchors.centerIn: parent
@@ -358,17 +382,17 @@ Row {
     MouseArea {
         id: colorButton
         objectName: "rmppFormatColor"
-        width: 80; height: 80
+        width: root.size; height: root.size
         Face { on: root.pickerOpen; pressed: colorButton.containsPress }
         // a marker tip over a colour bar (no colour: an empty outlined bar)
         Text {
-            anchors.horizontalCenter: parent.horizontalCenter; y: 12
-            text: "A"; font.pixelSize: 34; font.bold: true
+            anchors.horizontalCenter: parent.horizontalCenter; y: root.compact ? 6 : 12
+            text: "A"; font.pixelSize: root.compact ? 26 : 34; font.bold: true
             color: root.pickerOpen ? "black" : "white"
         }
         Rectangle {   // the colour in use; no colour: white with a red diagonal
-            anchors.horizontalCenter: parent.horizontalCenter; y: 52
-            width: 46; height: 14; radius: 3
+            anchors.horizontalCenter: parent.horizontalCenter; y: root.compact ? 39 : 52
+            width: root.compact ? 36 : 46; height: root.compact ? 12 : 14; radius: 3
             clip: true
             color: rmppFormat.color === 0 ? "white" : root.fillOf(rmppFormat.color)
             border.color: root.pickerOpen ? "black" : "white"; border.width: 2
@@ -425,6 +449,31 @@ Row {
 }
 )QML";
 
+bool isInside(QQuickItem *i, QQuickItem *ancestor) {
+    for (; i; i = i->parentItem())
+        if (i == ancestor) return true;
+    return false;
+}
+
+// Free width right of redo: up to the leftmost narrow visible item of the bar that starts after redo (the paragraph
+// styles; full-width layers such as the screen mode item are skipped).
+void updateRoom(QQuickItem *bar, QQuickItem *redo, QQuickItem *buttons) {
+    if (!bar || !redo || !buttons || !bar->isVisible() || bar->width() <= 0) return;
+    const qreal start = redo->mapToItem(bar, QPointF(redo->width(), 0)).x();
+    qreal limit = bar->width();
+    std::function<void(QQuickItem *)> walk = [&](QQuickItem *i) {
+        for (QQuickItem *k : i->childItems()) {
+            if (!k->isVisible() || k == buttons || k == redo) continue;
+            const qreal left = k->mapToItem(bar, QPointF(0, 0)).x();
+            const bool narrow = k->width() > 0 && k->height() > 0 && k->width() < bar->width() / 2;
+            if (narrow && left >= start && !isInside(redo, k)) limit = qMin(limit, left);
+            else walk(k);   // a wide layer, an item left of redo or one that holds redo: look inside
+        }
+    };
+    walk(bar);
+    buttons->setProperty("room", limit - start);
+}
+
 void tryInject() {
     for (QWindow *w : QGuiApplication::allWindows()) {
         auto *qw = qobject_cast<QQuickWindow *>(w);
@@ -432,7 +481,11 @@ void tryInject() {
         QQuickItem *bar = findItem(qw->contentItem(), [](QQuickItem *i) { return classStarts(i, "FormatMenuVirtualKeyboard"); });
         if (!bar) continue;
         g_bar = bar;
-        if (bar->property("_rmppFormat").toBool()) continue;
+        if (bar->property("_rmppFormat").toBool()) {
+            if (g_buttons && g_buttons->parentItem() == bar)
+                updateRoom(bar, findItem(bar, [](QQuickItem *i) { return i->objectName() == QLatin1String("redoButton"); }), g_buttons);
+            continue;
+        }
         QQuickItem *redo = findItem(bar, [](QQuickItem *i) { return i->objectName() == QLatin1String("redoButton"); });
         QQmlEngine *eng = qmlEngine(bar);
         QQmlContext *base = qmlContext(bar);
@@ -453,14 +506,18 @@ void tryInject() {
         }
         item->setParentItem(bar);
         item->setParent(bar);
+        g_buttons = item;
+        updateRoom(bar, redo, item);
         if (!g_lineOk)
             if (QObject *cb = item->findChild<QObject *>(QStringLiteral("rmppFormatColor"))) cb->setProperty("visible", false);
         qWarning("[rmpp-format] buttons added to the format bar");
     }
 }
 
-// Development only: when /tmp/rmpp-format-dev/ exists, "load <file.so> [arg]" in its cmd file dlopens a probe and
-// calls its rmpp_format_probe(QQuickItem *formatBar, const char *arg). Lets experiments run without restarting.
+#ifdef RMPP_FORMAT_DEV
+// Development builds only (DEV=1 ./build.sh): when /tmp/rmpp-format-dev/ exists, "load <file.so> [arg]" in its cmd
+// file dlopens a probe and calls its rmpp_format_probe(QQuickItem *formatBar, const char *arg). Lets experiments run
+// without restarting. Release builds have no loader.
 void devPoll() {
     static const QString dir = QStringLiteral("/tmp/rmpp-format-dev");
     // never during start-up (xochitl's QML types are not registered yet): drop a command left from before a restart
@@ -485,6 +542,7 @@ void devPoll() {
         if (fn) fn(g_bar, arg.constData()); else qWarning("[rmpp-format] dev: no rmpp_format_probe");
     }
 }
+#endif
 
 void init() {
     auto *app = QCoreApplication::instance();
@@ -498,7 +556,9 @@ void init() {
     auto *slow = new QTimer(app);
     QObject::connect(slow, &QTimer::timeout, app, [] {
         tryInject();
+#ifdef RMPP_FORMAT_DEV
         devPoll();
+#endif
     });
     slow->start(1500);
     auto *fast = new QTimer(app);
