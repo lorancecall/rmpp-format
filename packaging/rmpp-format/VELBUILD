@@ -102,6 +102,6 @@ predeinstall() {
 		{ systemctl reset-failed xochitl 2>/dev/null || true; systemctl restart xochitl; }
 }
 sha512sums="
-SKIP  librmpp-format.so
-SKIP  LICENSE
+7d0af9d340020c34b2e590c28be8a954c27029528c03ea1b97698df1b00a49e699407819efc43698b94a96d556023aac92f2881abd000731078b76b76d69219e  librmpp-format.so
+900ef9b1d0e1435fb3aad32f035edf8890538292ebb3104af2feb386fb25df134ed0172a0ec542b2c25ff69a39ae62b34ad17e01b3522067a7328abb25aa4fff  LICENSE
 "
